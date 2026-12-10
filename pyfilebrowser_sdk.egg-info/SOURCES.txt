@@ -1,0 +1,15 @@
+MANIFEST.in
+README.md
+pyproject.toml
+examples/demo.py
+examples/resumable_demo.py
+pyfilebrowser/__init__.py
+pyfilebrowser/client.py
+pyfilebrowser/errors.py
+pyfilebrowser/resumable.py
+pyfilebrowser/utils.py
+pyfilebrowser_sdk.egg-info/PKG-INFO
+pyfilebrowser_sdk.egg-info/SOURCES.txt
+pyfilebrowser_sdk.egg-info/dependency_links.txt
+pyfilebrowser_sdk.egg-info/requires.txt
+pyfilebrowser_sdk.egg-info/top_level.txt
