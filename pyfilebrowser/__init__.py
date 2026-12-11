@@ -17,7 +17,7 @@ from .errors import FileBrowserError
 from .resumable import ResumableModule, ResumableUploadResult
 from .utils import encode_remote_path
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 __all__ = [
     "PyFileBrowserSDK",

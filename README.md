@@ -11,7 +11,7 @@ FileBrowser 文件服务的 Python SDK。功能与 Node 版 `egouploder-sdk` 对
 ```bash
 pip install pyfilebrowser-sdk
 # 或从本地 wheel
-pip install dist/pyfilebrowser_sdk-1.1.0-py3-none-any.whl
+pip install dist/pyfilebrowser_sdk-1.1.1-py3-none-any.whl
 ```
 
 Python ≥ 3.8，依赖：`requests>=2.28`。
@@ -134,7 +134,26 @@ print(result.resumed, result.upload_url, result.download_url)
 3. 本服务端不支持 TUS termination（`DELETE` 返回 404），所以 SDK 不发送终止请求；中断后直接重跑同一命令即可。
 4. 上传完成后校验远端大小并删除 checkpoint。
 
-`ResumableUploadResult` 字段：`remote_path`、`size`、`upload_url`、`download_url`、`resumed`。
+`ResumableUploadResult` 字段：`remote_path`、`size`、`upload_url`、`download_url`、`resumed`、`conflicts_resolved`（本次触发 409 并成功重同步的次数）。
+
+#### 409 自适应（v1.1.1 新增）
+
+FileBrowser 在两种情况下返回 `409 Conflict`：
+
+1. **偏移不一致**：客户端 `Upload-Offset` 与服务端临时文件实际大小不等，服务端报 `409 file size doesn't match the provided offset`；
+2. **文件已存在**：`POST /api/tus/<path>?override=false` 目标已存在。
+
+SDK 对两者统一采用「收到 409 先 `HEAD` 拿服务端 `Upload-Offset`，以服务端偏移为准续传」：
+
+| 触发点 | 处理 |
+|---|---|
+| `PATCH` 收到 409 | 立即 `HEAD` 上传 URL 取权威 `Upload-Offset`，`seek` 到该偏移后继续传；`conflicts_resolved` 计数，超过 5 次仍冲突才报错 |
+| `POST` 创建收到 409 | `HEAD ${base_url}/api/tus/<path>`：返回 200 + offset 说明存在未完成上传，直接续传；返回 404 说明文件真的已存在，抛出带 `override=True` 提示的清晰错误 |
+| checkpoint 里的上传已失效 | `HEAD` 404 时丢弃陈旧 checkpoint 并重新创建，不再直接崩 |
+
+实测覆盖：注入错误偏移触发 409 后自动重同步完成（`conflicts_resolved=1`，文件逐字节一致）、POST 409 识别未完成上传并续传、文件已存在给出明确错误、正常中断续传回归、陈旧 checkpoint 兜底。
+
+> 服务端 `HEAD` 返回 `Upload-Offset` 才是唯一可信的进度来源；不要用本地记录的偏移直接重试 PATCH。
 
 ### 5. `sdk.shares`
 
@@ -209,7 +228,8 @@ except FileBrowserError as exc:
 | 多目录 | 无服务端批量 API；`upload_many()` 用线程池并发调用单文件上传，服务端自动创建缺失父目录 |
 | 下载地址 | `get_raw_url()` 需要 `X-Auth` 头或 `auth=<token>` cookie，不是公开链接；公开且**带过期时间**的下载用 `shares.create_public_download()` 返回的 `public_download_url`，过期后自动 404 |
 | 断点续传 | 服务端 TUS；本包保存 upload URL 到 checkpoint，跨进程从 `Upload-Offset` 续传 |
-| 重复上传 | 不带 `override=True` 且文件已存在时服务端返回 409 |
+| 重复上传 | 不带 `override=True` 且文件已存在时服务端返回 409；续传模块会自动 `HEAD` 判断是否存在可续传的未完成上传，否则给出 `override=True` 提示 |
+| 续传 409 | 偏移不一致时自动 `HEAD` 取服务端 `Upload-Offset` 重同步后续传，不再直接失败 |
 
 ---
 
@@ -232,6 +252,26 @@ python examples/resumable_demo.py ./big.bin /demo/big.bin
 > ```bash
 > MSYS_NO_PATHCONV=1 python D:/FileBrowser/pyfilebrowser-sdk/examples/resumable_demo.py ./big.bin /demo/big.bin
 > ```
+
+## 发布到 PyPI
+
+包已发布：https://pypi.org/project/pyfilebrowser-sdk/1.1.0/
+
+```bash
+pip install pyfilebrowser-sdk
+```
+
+### 后续更新一键发布
+
+凭据保存在本机 `~/.pypirc`（`username=__token__`，`password=pypi-...`），项目代码与文档中不含任何 token。以后代码有更新时，在项目根目录运行：
+
+```bash
+python publish.py              # patch 版本 +1 (1.1.0 -> 1.1.1) 并自动升版/构建/上传/验证
+python publish.py 1.2.0        # 发布指定版本
+python publish.py --dry-run 1.2.0   # 只升版+构建+校验, 不上传
+```
+
+`publish.py` 会自动：同步 `pyproject.toml` / `__init__.py` / README 中的版本号 → 清理旧产物 → 重建 wheel + sdist → `twine check` → 从 `~/.pypirc` 读取凭据上传 → 轮询 PyPI 确认文件上线。
 
 ## License
 
